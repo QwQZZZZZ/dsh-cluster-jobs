@@ -71,16 +71,43 @@ with no `clusters` key is still valid and behaves as a single cluster named
 The configuration file is read on every call, so a cluster entry can be added or
 fixed without reloading the plugin.
 
-## Configuration
+## Set up the connection in the app
 
-The first existing path wins:
+In the sidebar open **Plugins**, select the **Installed** tab, then open the
+**Cluster jobs** card. The bundle's page shows an **SSH connection** section
+where you can enter, for each cluster:
 
-1. `configFile` in the plugin row configuration (Plugin Manager → this bundle → configuration).
+- the cluster name and scheduler (`SLURM` or `PBS`);
+- the host (login node), account, and port;
+- authentication by **private key file** or **password file**, referenced by
+  path on this machine;
+- an optional jump host (`-J user@jump-host`), used by both `ssh` and `scp`;
+- the remote job directory.
+
+Select **Save**, then ask the agent to run
+`cluster_job { action: "check" }` to verify the connection. The form stores
+these values in the active DSH profile's plugin configuration. They override a
+JSON configuration file per field, and clusters from both sources are merged by
+name. Key material is never copied into the profile: only the path to the key
+or password file is stored. The page lists the clusters stored in the profile;
+a cluster that exists only in the JSON file is still used by the tool but is
+not shown there.
+
+## JSON configuration file
+
+The settings page is the recommended setup. For scripted or shared setups, the
+first existing path still wins:
+
+1. `configFile` in a hand-written plugin configuration (advanced; the settings
+   page does not expose it).
 2. `$DSH_CLUSTER_CONFIG`.
 3. `./.dsh-cluster.json` relative to the Harness working directory.
 4. `<DSH_HOME>/cluster.json` (normally `~/.dsh/cluster.json`).
 
-See `cluster.config.example.json` for a complete multi-cluster file.
+See `cluster.config.example.json` for a complete multi-cluster file. A field
+saved on the settings page wins over the same field in the file; a field the
+form does not touch keeps its file value, and a same-named cluster is merged by
+field.
 
 | Field | Default | Meaning |
 |---|---|---|
@@ -114,7 +141,8 @@ plugin composes `-l select=1:ngpus=…:ncpus=…:mem=…` from the options above
 
 Clusters that only accept a password can still be used non-interactively. Set
 `authMode` to `password` and point `passwordFile` at a file whose first line is
-the password (LF line ending, no trailing spaces):
+the password (no trailing spaces; a missing final newline is handled by the
+askpass helper):
 
 ```json
 {
@@ -144,8 +172,8 @@ individually and never sits on disk in plain text.
   work without a key.
 - **Network access.** A private cluster address needs the campus VPN or an
   equivalent route. NSCC ASPIRE 2A for NTU users is reached through the NTU VPN
-  and the NTU jump host, or through the NSCC VPN; put the jump host in
-  `sshPrefixArgs` as `-J`.
+  and the NTU jump host, or through the NSCC VPN; enter the jump host on the
+  settings page, or put `-J user@jump-host` in `sshPrefixArgs`.
 - **Login node rules.** Only schedule and inspect work there; GPU work belongs in
   a submitted job.
 - **One connection per action.** Each tool call opens and closes its own SSH
@@ -172,8 +200,15 @@ and per-option argv handling. It also confirms that CRLF script files become LF.
 
 ## Verification status
 
-- `node tests/run.mjs`: 29 checks pass against mock clusters (Slurm, PBS, and
-  multi-cluster dispatch).
+- `node tests/run.mjs`: 38 checks pass against mock clusters (Slurm, PBS,
+  multi-cluster dispatch, settings-over-file merging, and sparse settings
+  entries).
+- The settings form's Host path was verified against the DSH settings service in
+  a temporary integration test: the entry is described, a save writes a sparse
+  cluster entry to the profile configuration without filling defaults, and the
+  running plugin reads the new volatile values without restarting. The form's
+  visual rendering could not be checked in this environment (no browser
+  control).
 - `bash tests/bash-check.sh` (WSL Ubuntu): generated commands run correctly and
   the uploaded script and sbatch arguments match.
 - Verified live against a Slurm 24.11.5 GPU cluster (NVIDIA A40 nodes) over a

@@ -9,7 +9,9 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { apply } from '../index.js'
+import { apply, Config } from '../index.js'
+import { connectionProblems, loadConfig } from '../lib/config.js'
+import { resolveClusters } from '../lib/clusters.js'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const mockDir = join(here, '.mock')
@@ -332,6 +334,134 @@ await test('an unreachable host surfaces the SSH error', async () => {
   }), 'utf8')
   const offline = loadTool({}, offlineConfig)
   await assert.rejects(() => offline.execute({ action: 'check' }, { signal }), /Connection timed out|connect to host/)
+})
+
+const mergeConfigPath = join(mockDir, 'merge.json')
+writeFileSync(mergeConfigPath, JSON.stringify({
+  defaultCluster: 'file',
+  clusters: {
+    file: { host: 'file.example', user: 'fileuser', scheduler: 'slurm' },
+    shared: { host: 'old.example', user: 'olduser' },
+  },
+}, null, 2))
+
+await test('settings clusters merge over the file by name', async () => {
+  const merged = loadConfig({
+    configFile: mergeConfigPath,
+    defaultCluster: 'ui',
+    clusters: {
+      ui: { host: 'ui.example', user: 'uiuser', scheduler: 'pbs' },
+      shared: { host: 'new.example' },
+    },
+  })
+  assert.equal(merged.problems.length, 0, merged.problems.join('; '))
+  assert.equal(merged.settingsConfigured, true)
+  assert.equal(merged.config.defaultCluster, 'ui')
+  assert.equal(merged.config.clusters.ui.host, 'ui.example')
+  assert.equal(merged.config.clusters.file.host, 'file.example')
+  assert.equal(merged.config.clusters.shared.host, 'new.example')
+  assert.equal(merged.config.clusters.shared.user, 'olduser', 'a field absent from the settings layer keeps its file value')
+})
+
+await test('an empty settings layer keeps the file configuration', async () => {
+  const fallback = loadConfig({ configFile: mergeConfigPath, clusters: {}, defaultCluster: '' })
+  assert.equal(fallback.settingsConfigured, false)
+  assert.equal(fallback.config.defaultCluster, 'file')
+  assert.equal(fallback.config.clusters.file.host, 'file.example')
+})
+
+await test('a non-object clusters value is reported instead of ignored', async () => {
+  const badClusters = join(mockDir, 'bad-clusters.json')
+  writeFileSync(badClusters, JSON.stringify({ clusters: [] }), 'utf8')
+  const bad = loadTool({}, badClusters)
+  await assert.rejects(() => bad.execute({ action: 'check' }, { signal }), /clusters must be an object/)
+})
+
+await test('volatile settings references are read on every call', async () => {
+  const reference = value => ({
+    get: () => value,
+    [Symbol.for('cosmokit.volatile.write')]: () => {},
+  })
+  const clusters = { live: { host: 'first.example', user: 'first' } }
+  const patch = {
+    configFile: mergeConfigPath,
+    clusters: reference(clusters),
+    defaultCluster: reference('live'),
+  }
+  assert.equal(loadConfig(patch).config.clusters.live.host, 'first.example')
+  clusters.live.host = 'second.example'
+  assert.equal(loadConfig(patch).config.clusters.live.host, 'second.example')
+})
+
+await test('a jump host feeds scp when no scp prefix is given', async () => {
+  const resolved = resolveClusters(loadConfig({
+    clusters: {
+      jump: {
+        host: 'jump.example',
+        user: 'jumper',
+        sshPrefixArgs: ['-J', 'you@gateway.example'],
+      },
+    },
+  }).config)
+  assert.equal(resolved.problems.length, 0, resolved.problems.join('; '))
+  assert.deepEqual(resolved.clusters.jump.scpPrefixArgs, ['-J', 'you@gateway.example'])
+})
+
+await test('the settings schema keeps a cluster entry sparse', async () => {
+  const resolved = Config({
+    defaultCluster: 'ccds',
+    clusters: { ccds: { host: 'settings.example', user: 'alice' } },
+  })
+  assert.deepEqual(resolved.clusters.get().ccds, { host: 'settings.example', user: 'alice' })
+  assert.equal(resolved.defaultCluster.get(), 'ccds')
+})
+
+await test('a hand-written cluster keeps its scheduler defaults', async () => {
+  const config = {
+    host: 'cluster.example',
+    user: 'alice',
+    slurm: { partition: 'gpu', qos: 'normal' },
+  }
+  const parsed = Config({ clusters: { ccds: config } })
+  assert.deepEqual(parsed.clusters.get().ccds, config)
+  const resolved = resolveClusters(loadConfig({ clusters: { ccds: config } }).config)
+  assert.equal(resolved.clusters.ccds.slurm.partition, 'gpu')
+  assert.equal(resolved.clusters.ccds.slurm.qos, 'normal')
+})
+
+await test('a sparse settings cluster keeps file authentication fields', async () => {
+  const sparseConfig = join(mockDir, 'sparse.json')
+  writeFileSync(sparseConfig, JSON.stringify({
+    clusters: {
+      ccds: {
+        host: 'file.example',
+        user: 'fileuser',
+        authMode: 'password',
+        passwordFile: join(mockDir, 'password.txt'),
+      },
+    },
+  }), 'utf8')
+  const merged = loadConfig({
+    configFile: sparseConfig,
+    clusters: { ccds: { host: 'settings.example' } },
+  })
+  assert.equal(merged.config.clusters.ccds.host, 'settings.example')
+  assert.equal(merged.config.clusters.ccds.user, 'fileuser')
+  assert.equal(merged.config.clusters.ccds.authMode, 'password')
+  assert.equal(merged.config.clusters.ccds.passwordFile, join(mockDir, 'password.txt'))
+})
+
+await test('password mode ignores a stale key path', async () => {
+  const passwordFile = join(mockDir, 'password.txt')
+  writeFileSync(passwordFile, 'secret\n', 'utf8')
+  const problems = connectionProblems({
+    host: 'cluster.example',
+    user: 'alice',
+    authMode: 'password',
+    passwordFile,
+    identityFile: join(mockDir, 'missing-key'),
+  })
+  assert.deepEqual(problems, [])
 })
 
 const commands = existsSync(join(mockDir, 'ssh-commands.log'))

@@ -1,10 +1,11 @@
 /**
  * Cluster jobs: submit and follow SLURM work on a remote GPU cluster over SSH.
  *
- * The plugin registers one Host tool and keeps every setting in a user-owned
- * JSON file so that nothing about the cluster (least of all a key) lives in the
- * DSH profile patch.
+ * The plugin registers one Host tool. Connection settings can be entered on the
+ * bundle's page in Plugins (stored in the profile's plugin configuration) or in
+ * a user-owned JSON file; either way only paths to key material are stored.
  */
+import z from '@deepseek-ai/schemastery'
 import { runAction } from './lib/actions.js'
 import { configCandidates, loadConfig } from './lib/config.js'
 import { resolveClusters, selectCluster } from './lib/clusters.js'
@@ -18,6 +19,72 @@ export const inject = ['tools']
 
 /** Actions accepted by the single tool. */
 const ACTIONS = ['check', 'submit', 'status', 'queue', 'logs', 'cancel', 'exec', 'upload', 'download']
+
+/**
+ * One cluster's connection and transport fields.
+ *
+ * The settings form stores only the fields the user set, so a cluster entry
+ * stays sparse: `mergeCluster` supplies defaults, top-level values, and file
+ * values for the fields it omits. That keeps a settings edit from silently
+ * replacing a working JSON cluster with empty defaults.
+ */
+const ClusterSchema = z.object({
+  scheduler: z.union(['slurm', 'pbs']),
+  host: z.string(),
+  user: z.string(),
+  port: z.number().step(1).min(1).max(65535),
+  authMode: z.union(['key', 'password']),
+  identityFile: z.string(),
+  passwordFile: z.string(),
+  sshBinary: z.string(),
+  scpBinary: z.string(),
+  sshPrefixArgs: z.any(),
+  scpPrefixArgs: z.any(),
+  remoteRoot: z.string(),
+  connectTimeoutSeconds: z.number().min(1),
+  commandTimeoutMs: z.number().min(1),
+  knownHostsPolicy: z.string(),
+  stateDir: z.string(),
+  debug: z.boolean(),
+})
+
+/**
+ * Plugin configuration.
+ *
+ * `clusters` and `defaultCluster` are volatile: the settings page updates them
+ * in place, so `apply` keeps the references and reads their current values for
+ * every tool call. The remaining top-level fields stay available for a
+ * hand-written profile override and deliberately have no defaults, so they
+ * never shadow a value from the JSON configuration file.
+ */
+export const Config = z.object({
+  /** Explicit JSON configuration file; empty uses the documented search order. */
+  configFile: z.string().default(''),
+  /** Cluster selected when a tool call names none. */
+  defaultCluster: z.string().default('').volatile(),
+  /** Connection profiles entered on the plugin's page. */
+  clusters: z.dict(ClusterSchema).default({}).volatile(),
+  /** Legacy top-level overrides, kept for hand-written profile configurations. */
+  host: z.any(),
+  user: z.any(),
+  port: z.any(),
+  authMode: z.any(),
+  identityFile: z.any(),
+  passwordFile: z.any(),
+  sshBinary: z.any(),
+  scpBinary: z.any(),
+  sshPrefixArgs: z.any(),
+  scpPrefixArgs: z.any(),
+  remoteRoot: z.any(),
+  connectTimeoutSeconds: z.any(),
+  commandTimeoutMs: z.any(),
+  knownHostsPolicy: z.any(),
+  stateDir: z.any(),
+  debug: z.any(),
+  scheduler: z.any(),
+  slurm: z.any(),
+  pbs: z.any(),
+})
 
 /**
  * Render one canonical result for the model.
@@ -99,7 +166,8 @@ export function apply(ctx, patchConfig = {}) {
       + 'Set `cluster` to choose between configured clusters; it defaults to defaultCluster. '
       + 'Remote paths are POSIX and may start with `~/`; local paths resolve against the session working directory. '
       + 'GPU work must be submitted, not started on the login node. '
-      + 'Connection settings come from a JSON file (see the bundle README); an SSH key authorized on the cluster or a stored password, plus network access such as the campus VPN, are required.',
+      + "Connection settings are entered on the bundle's page in Plugins (Plugins -> Cluster jobs) or come from a JSON file (see the bundle README). "
+      + 'An SSH key authorized on the cluster or a stored password, plus network access such as the campus VPN, are required.',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -208,14 +276,20 @@ export function apply(ctx, patchConfig = {}) {
     async execute(args, exec) {
       const cwd = await sessionCwd(ctx, exec)
       const loaded = loadConfig(patchConfig, { cwd })
+      const sourceLabel = [loaded.source, loaded.settingsConfigured ? 'plugin settings' : '']
+        .filter(part => part !== '')
+        .join(' + ')
       if (loaded.problems.length > 0) {
-        throw new Error(`Cluster jobs configuration is invalid: ${loaded.problems.join('; ')}. Fix ${loaded.source || 'the configuration file'}.`)
+        throw new Error(
+          `Cluster jobs configuration is invalid: ${loaded.problems.join('; ')}. `
+          + `Fix it in Plugins -> Cluster jobs${loaded.source ? ` or in ${loaded.source}` : ''}.`,
+        )
       }
       const resolved = resolveClusters(loaded.config)
       if (resolved.problems.length > 0) {
         throw new Error(
           `Cluster jobs configuration is invalid: ${resolved.problems.join('; ')}. `
-          + `Fix ${loaded.source || 'the configuration file'}.`,
+          + `Fix it in Plugins -> Cluster jobs${loaded.source ? ` or in ${loaded.source}` : ''}.`,
         )
       }
       const cluster = selectCluster(resolved, args?.cluster)
@@ -223,14 +297,16 @@ export function apply(ctx, patchConfig = {}) {
       if (clusterProblems.length > 0) {
         throw new Error(
           `Cluster "${cluster.name}" is not configured: ${clusterProblems.join('; ')}. `
-          + `Fix that entry in ${loaded.source || 'the configuration file'} (searched: ${configCandidates(patchConfig, cwd).join(', ')}).`,
+          + 'Open Plugins -> Cluster jobs and complete that entry'
+          + `${loaded.source ? `, or fix ${loaded.source}` : ''}`
+          + ` (searched: ${configCandidates(loaded.config, cwd).join(', ')}).`,
         )
       }
       const env = {
         config: cluster,
         cluster,
         clusters: resolved.clusters,
-        source: loaded.source,
+        source: sourceLabel,
         cwd,
         signal: exec.signal,
         debug: (event) => debugLog(cluster, event),
