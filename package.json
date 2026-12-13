@@ -1,10 +1,38 @@
 {
-  "name": "@local/cluster-jobs",
+  "name": "dsh-cluster-jobs",
   "version": "0.3.0",
-  "private": true,
-  "type": "module",
-  "description": "Submit and manage SLURM or PBS jobs on remote HPC clusters over SSH.",
+  "description": "Submit and follow SLURM or PBS jobs on remote HPC clusters over SSH, with an SSH connection form on the DSH Plugins page.",
   "license": "MIT",
+  "author": "QwQZZZZZ",
+  "type": "module",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "hpc",
+    "slurm",
+    "pbs",
+    "ssh",
+    "cluster"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/QwQZZZZZ/dsh-cluster-jobs.git"
+  },
+  "homepage": "https://github.com/QwQZZZZZ/dsh-cluster-jobs#readme",
+  "bugs": {
+    "url": "https://github.com/QwQZZZZZ/dsh-cluster-jobs/issues"
+  },
+  "engines": {
+    "dsh": "^0.2.3-alpha.4"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "scripts": {
+    "test": "node tests/run.mjs",
+    "prepublishOnly": "npm test"
+  },
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
@@ -20,6 +48,7 @@
     "docs",
     "icon.svg",
     "README.md",
+    "CHANGELOG.md",
     "LICENSE",
     "cluster.config.example.json"
   ],

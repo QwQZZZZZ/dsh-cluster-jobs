@@ -8,6 +8,42 @@ clusters, such as an on-prem Slurm cluster and NSCC ASPIRE 2A (PBS).
 The Harness, the model, and the session stay on this machine. The plugin only
 runs local `ssh`/`scp` processes, so nothing has to be installed on the cluster.
 
+## Installation
+
+### From a GitHub Release
+
+1. Download `dsh-cluster-jobs-0.3.0.tgz` from the
+   [v0.3.0 release](https://github.com/QwQZZZZZ/dsh-cluster-jobs/releases/tag/v0.3.0).
+2. In DSH, open **Plugins → Add plugin** and enter the downloaded tarball's
+   absolute path, or its release asset URL:
+
+   ```
+   https://github.com/QwQZZZZZ/dsh-cluster-jobs/releases/download/v0.3.0/dsh-cluster-jobs-0.3.0.tgz
+   ```
+
+3. Install the bundle, then enable **Cluster jobs**.
+4. Open **Plugins → Installed → Cluster jobs** to enter the SSH login details.
+
+You can also install from the repository:
+
+```
+https://github.com/QwQZZZZZ/dsh-cluster-jobs.git
+```
+
+or from a terminal:
+
+```
+dsh plugin add git+https://github.com/QwQZZZZZ/dsh-cluster-jobs.git
+```
+
+### From npm
+
+The package is prepared as `dsh-cluster-jobs`. Once it is published to npm:
+
+```
+dsh plugin add dsh-cluster-jobs
+```
+
 ## Tool actions
 
 | Action | Purpose |

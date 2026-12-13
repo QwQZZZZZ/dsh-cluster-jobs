@@ -1,4 +1,4 @@
 - insert:
     - id: cluster-jobs
-      name: '@local/cluster-jobs'
+      name: 'dsh-cluster-jobs'
       config: {}

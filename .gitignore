@@ -15,3 +15,9 @@ tests/.mock/
 node_modules/
 .DS_Store
 Thumbs.db
+
+# Package artifacts and local npm credentials.
+*.tgz
+*.tar.gz
+.npmrc
+npm-debug.log*

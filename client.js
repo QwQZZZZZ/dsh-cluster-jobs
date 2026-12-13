@@ -9,7 +9,7 @@
  * configuration file keeps every field the form did not touch.
  */
 window.__ModuleLoader__.load({
-  id: '@local/cluster-jobs',
+  id: 'dsh-cluster-jobs',
   factory(require) {
     const React = require('react')
     const h = React.createElement
@@ -21,7 +21,7 @@ window.__ModuleLoader__.load({
     /** Loader address form some compositions report for nested bundle rows. */
     const ADDRESSED_ENTRY = 'include:cluster-jobs'
     /** Bundle package name the Plugins page keys the section by. */
-    const BUNDLE = '@local/cluster-jobs'
+    const BUNDLE = 'dsh-cluster-jobs'
 
     /** English copy. */
     const en = {
