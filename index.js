@@ -18,7 +18,7 @@ export const name = 'cluster-jobs'
 export const inject = ['tools']
 
 /** Actions accepted by the single tool. */
-const ACTIONS = ['check', 'submit', 'status', 'queue', 'logs', 'cancel', 'exec', 'upload', 'download']
+const ACTIONS = ['check', 'submit', 'status', 'queue', 'logs', 'cancel', 'exec', 'upload', 'download', 'guide']
 
 /**
  * One cluster's connection and transport fields.
@@ -46,6 +46,12 @@ const ClusterSchema = z.object({
   knownHostsPolicy: z.string(),
   stateDir: z.string(),
   debug: z.boolean(),
+  /** Defaults merged into each submission; sparse fields inherit file/defaults. */
+  slurm: z.any(),
+  pbs: z.any(),
+  /** Optional cluster usage manual: inline notes or a local Markdown/text file. */
+  manual: z.string(),
+  manualFile: z.string(),
 })
 
 /**
@@ -81,6 +87,8 @@ export const Config = z.object({
   knownHostsPolicy: z.any(),
   stateDir: z.any(),
   debug: z.any(),
+  manual: z.any(),
+  manualFile: z.any(),
   scheduler: z.any(),
   slurm: z.any(),
   pbs: z.any(),
@@ -162,7 +170,8 @@ export function apply(ctx, patchConfig = {}) {
       'Submit and follow SLURM or PBS jobs on a configured remote cluster over SSH. '
       + 'Actions: check (connectivity and scheduler tooling), submit (upload `script` or `scriptPath` and run sbatch or qsub, returns a job id), '
       + 'status (one job; omit jobId to list the queue), queue (all your active jobs), logs (tail the job stdout or stderr), '
-      + 'cancel, exec (run a shell command on the login node), upload and download (files between this machine and the cluster). '
+      + 'cancel, exec (run a shell command on the login node), upload and download (files between this machine and the cluster), '
+      + 'guide (read the cluster usage manual configured on the plugin page; Markdown, text, and PDF are supported; no SSH connection is made). '
       + 'Set `cluster` to choose between configured clusters; it defaults to defaultCluster. '
       + 'Remote paths are POSIX and may start with `~/`; local paths resolve against the session working directory. '
       + 'GPU work must be submitted, not started on the login node. '
@@ -272,7 +281,7 @@ export function apply(ctx, patchConfig = {}) {
       render: (_args, value) => [{ type: 'text', text: renderResult(value ?? {}) }],
     },
     timeoutMs: 180_000,
-    isConcurrencySafe: (args) => ['check', 'status', 'queue', 'logs'].includes(String(args?.action ?? '')),
+    isConcurrencySafe: (args) => ['check', 'status', 'queue', 'logs', 'guide'].includes(String(args?.action ?? '')),
     async execute(args, exec) {
       const cwd = await sessionCwd(ctx, exec)
       const loaded = loadConfig(patchConfig, { cwd })
@@ -294,7 +303,9 @@ export function apply(ctx, patchConfig = {}) {
       }
       const cluster = selectCluster(resolved, args?.cluster)
       const clusterProblems = resolved.clusterProblems[cluster.name] ?? []
-      if (clusterProblems.length > 0) {
+      // A usage manual is useful before the connection is complete, so guide
+      // deliberately skips the connection checks.
+      if (String(args?.action ?? '') !== 'guide' && clusterProblems.length > 0) {
         throw new Error(
           `Cluster "${cluster.name}" is not configured: ${clusterProblems.join('; ')}. `
           + 'Open Plugins -> Cluster jobs and complete that entry'

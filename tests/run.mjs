@@ -71,6 +71,42 @@ async function test(label, body) {
   }
 }
 
+/**
+ * Build a one-page PDF containing one line of extractable text.
+ * @param {string} text - page text.
+ * @returns {Buffer} minimal PDF document.
+ */
+function minimalPdf(text) {
+  const escape = value => String(value).replaceAll('\\', '\\\\').replaceAll('(', '\\(').replaceAll(')', '\\)')
+  const content = `BT /F1 12 Tf 20 100 Td (${escape(text)}) Tj ET`
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 200] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+    `<< /Length ${Buffer.byteLength(content, 'latin1')} >>\nstream\n${content}\nendstream`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+  ]
+  const chunks = []
+  let offset = 0
+  const push = value => {
+    chunks.push(value)
+    offset += Buffer.byteLength(value, 'latin1')
+  }
+  push('%PDF-1.4\n')
+  const offsets = []
+  for (let index = 0; index < objects.length; index += 1) {
+    offsets.push(offset)
+    push(`${index + 1} 0 obj\n${objects[index]}\nendobj\n`)
+  }
+  const xrefOffset = offset
+  push(`xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`)
+  for (const entryOffset of offsets) {
+    push(`${String(entryOffset).padStart(10, '0')} 00000 n \n`)
+  }
+  push(`trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`)
+  return Buffer.from(chunks.join(''), 'latin1')
+}
+
 const tool = loadTool()
 const signal = new AbortController().signal
 const call = (args) => tool.execute(args, { signal })
@@ -462,6 +498,119 @@ await test('password mode ignores a stale key path', async () => {
     identityFile: join(mockDir, 'missing-key'),
   })
   assert.deepEqual(problems, [])
+})
+
+await test('scheduler defaults merge per field with the file', async () => {
+  const defaultsConfig = join(mockDir, 'defaults.json')
+  writeFileSync(defaultsConfig, JSON.stringify({
+    clusters: {
+      ccds: {
+        host: 'cluster.example',
+        user: 'alice',
+        slurm: { partition: 'old-partition', qos: 'normal', gpus: '2' },
+      },
+    },
+  }), 'utf8')
+  const merged = loadConfig({
+    configFile: defaultsConfig,
+    clusters: { ccds: { slurm: { partition: 'gpu-partition' } } },
+  })
+  const resolved = resolveClusters(merged.config)
+  assert.equal(resolved.clusters.ccds.slurm.partition, 'gpu-partition')
+  assert.equal(resolved.clusters.ccds.slurm.qos, 'normal')
+  assert.equal(resolved.clusters.ccds.slurm.gpus, '2')
+})
+
+await test('the settings schema keeps scheduler defaults and manual fields', async () => {
+  const parsed = Config({
+    clusters: {
+      ccds: {
+        manual: 'Use the gpu partition.',
+        manualFile: 'D:/docs/ccds.md',
+        slurm: { partition: 'gpu-partition', qos: 'normal' },
+      },
+    },
+  })
+  assert.deepEqual(parsed.clusters.get().ccds, {
+    manual: 'Use the gpu partition.',
+    manualFile: 'D:/docs/ccds.md',
+    slurm: { partition: 'gpu-partition', qos: 'normal' },
+  })
+})
+
+await test('guide returns the inline manual without a connection', async () => {
+  const guideConfig = join(mockDir, 'guide-inline.json')
+  writeFileSync(guideConfig, JSON.stringify({
+    clusters: {
+      guide: {
+        manual: 'Use partition gpu-partition and QoS normal.',
+      },
+    },
+  }), 'utf8')
+  const guideTool = loadTool({}, guideConfig)
+  const value = await guideTool.execute({ action: 'guide', cluster: 'guide' }, { signal })
+  assert.equal(value.available, true)
+  assert.equal(value.source, 'manual')
+  assert.match(value.text, /gpu-partition/)
+  assert.equal(value.ok, true)
+})
+
+await test('guide prefers the manual file and reports a missing file', async () => {
+  const manualPath = join(mockDir, 'usage.md')
+  writeFileSync(manualPath, '# Cluster usage\n\nModule load example.\n', 'utf8')
+  const guideConfig = join(mockDir, 'guide-file.json')
+  writeFileSync(guideConfig, JSON.stringify({
+    clusters: {
+      guide: {
+        manual: 'inline fallback',
+        manualFile: manualPath,
+      },
+    },
+  }), 'utf8')
+  const guideTool = loadTool({}, guideConfig)
+  const value = await guideTool.execute({ action: 'guide', cluster: 'guide' }, { signal })
+  assert.equal(value.source, 'manualFile')
+  assert.equal(value.path, manualPath)
+  assert.match(value.text, /Module load example/)
+  assert.equal(value.truncated, false)
+
+  const missingConfig = join(mockDir, 'guide-missing.json')
+  writeFileSync(missingConfig, JSON.stringify({
+    clusters: { guide: { manualFile: join(mockDir, 'no-such-manual.md') } },
+  }), 'utf8')
+  const missing = loadTool({}, missingConfig)
+  await assert.rejects(() => missing.execute({ action: 'guide', cluster: 'guide' }, { signal }), /Usage manual file not found/)
+})
+
+await test('guide extracts text from a PDF manual', async () => {
+  const pdfPath = join(mockDir, 'usage.pdf')
+  writeFileSync(pdfPath, minimalPdf('PDF manual says use the gpu partition.'))
+  const guideConfig = join(mockDir, 'guide-pdf.json')
+  writeFileSync(guideConfig, JSON.stringify({
+    clusters: { guide: { manualFile: pdfPath } },
+  }), 'utf8')
+  const guideTool = loadTool({}, guideConfig)
+  const value = await guideTool.execute({ action: 'guide', cluster: 'guide' }, { signal })
+  assert.equal(value.available, true)
+  assert.equal(value.source, 'manualFile')
+  assert.equal(value.format, 'pdf')
+  assert.equal(value.pages, 1)
+  assert.match(value.text, /PDF manual says use the gpu partition\./)
+  assert.equal(value.truncated, false)
+  assert.ok(value.bytes < 1000)
+})
+
+await test('guide reports when no manual is configured', async () => {
+  const guideConfig = join(mockDir, 'guide-none.json')
+  writeFileSync(guideConfig, JSON.stringify({
+    clusters: { guide: { host: 'cluster.example', user: 'alice' } },
+  }), 'utf8')
+  const guideTool = loadTool({}, guideConfig)
+  const value = await guideTool.execute({ action: 'guide', cluster: 'guide' }, { signal })
+  assert.equal(value.available, false)
+  assert.equal(value.source, 'none')
+  assert.equal(value.text, '')
+  assert.match(value.summary, /No usage manual/)
 })
 
 const commands = existsSync(join(mockDir, 'ssh-commands.log'))

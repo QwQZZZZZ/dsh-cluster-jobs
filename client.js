@@ -61,6 +61,27 @@ window.__ModuleLoader__.load({
       jumpPlaceholder: 'user@jump.example.edu',
       remoteRoot: 'Remote job directory',
       remoteRootHint: 'Parent directory for uploaded job scripts and their output.',
+      submissionDefaults: 'Submission defaults',
+      submissionDefaultsHint: 'Defaults for submit. Leave a field empty to use the JSON configuration or the scheduler default.',
+      partition: 'Partition',
+      qos: 'QoS',
+      account: 'Account',
+      time: 'Time limit',
+      gpus: 'GPUs',
+      cpusPerTask: 'CPUs per task',
+      mem: 'Memory',
+      queue: 'Queue',
+      project: 'Project',
+      walltime: 'Wall time',
+      ngpus: 'GPUs',
+      ncpus: 'CPUs',
+      usageManual: 'Cluster usage manual',
+      usageManualHint: 'The agent can read this on demand with cluster_job { action: "guide" }. It is stored in this profile, not in the plugin package.',
+      manualFile: 'Manual file',
+      manualFileHint: 'Local Markdown, text, or PDF file. PDF text is extracted on demand. Takes precedence over inline notes. Use an absolute path or ~/...',
+      manualNotes: 'Inline notes',
+      manualNotesHint: 'Short rules or reminders for the agent. Do not include passwords or keys.',
+      manualNotesPlaceholder: 'Example: use partition gpu-partition, QoS normal, module load cuda/12.2',
       save: 'Save',
       saving: 'Saving…',
       discard: 'Discard',
@@ -122,6 +143,27 @@ window.__ModuleLoader__.load({
       jumpPlaceholder: 'user@jump.example.edu',
       remoteRoot: '远程作业目录',
       remoteRootHint: '上传的作业脚本及其输出所在的父目录。',
+      submissionDefaults: '提交默认参数',
+      submissionDefaultsHint: '以下默认值用于 submit；留空则使用 JSON 配置或调度器默认值。',
+      partition: '分区',
+      qos: 'QoS',
+      account: '账户',
+      time: '时间限制',
+      gpus: 'GPU 数',
+      cpusPerTask: '每任务 CPU 数',
+      mem: '内存',
+      queue: '队列',
+      project: '项目',
+      walltime: '运行时间上限',
+      ngpus: 'GPU 数',
+      ncpus: 'CPU 数',
+      usageManual: '集群使用手册',
+      usageManualHint: '智能体可通过 cluster_job { action: "guide" } 按需读取。内容保存在当前配置档，不会进入插件包。',
+      manualFile: '手册文件',
+      manualFileHint: '本地 Markdown、文本或 PDF 文件；PDF 文本会按需提取。优先级高于内联说明。填写绝对路径或 ~/...。',
+      manualNotes: '内联说明',
+      manualNotesHint: '给智能体的简短规则或提醒；不要包含密码或密钥。',
+      manualNotesPlaceholder: '示例：使用分区 gpu-partition、QoS normal、module load cuda/12.2',
       save: '保存',
       saving: '正在保存…',
       discard: '放弃修改',
@@ -161,9 +203,12 @@ window.__ModuleLoader__.load({
       .cjs-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
       .cjs-field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
       .cjs-field[data-span="2"] { grid-column: 1 / -1; }
+      .cjs-subhead { display: flex; flex-direction: column; gap: 4px; padding-top: 12px; border-top: 1px solid var(--dsw-alias-border-l1); }
+      .cjs-subtitle { font-size: 12px; font-weight: 600; color: var(--dsw-alias-label-primary); }
       .cjs-label { display: flex; flex-direction: column; gap: 5px; min-width: 0; font-size: 12px; font-weight: 500; color: var(--dsw-alias-label-primary); }
       .cjs-input, .cjs-select { width: 100%; box-sizing: border-box; height: 32px; padding: 0 9px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 7px; background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); font: inherit; font-size: 13px; }
       .cjs-input::placeholder { color: var(--dsw-alias-state-idle-primary); }
+      .cjs-textarea { height: auto; min-height: 96px; padding: 8px 9px; resize: vertical; line-height: 1.5; }
       .cjs-input:focus, .cjs-select:focus { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: -1px; }
       .cjs-input[readonly], .cjs-input:disabled, .cjs-select:disabled { opacity: 0.7; }
       .cjs-note { margin: 0; font-size: 11px; line-height: 1.5; color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
@@ -221,8 +266,55 @@ window.__ModuleLoader__.load({
     /** Fields the form edits as text; empty values are removed so the file value applies. */
     const TEXT_FIELDS = new Set([
       'scheduler', 'host', 'user', 'authMode', 'identityFile', 'passwordFile',
-      'sshBinary', 'scpBinary', 'remoteRoot', 'knownHostsPolicy', 'stateDir',
+      'sshBinary', 'scpBinary', 'remoteRoot', 'knownHostsPolicy', 'stateDir', 'manual', 'manualFile',
     ])
+
+    /** Editable SLURM defaults: [field, label key, example placeholder]. */
+    const SLURM_DEFAULT_FIELDS = [
+      ['partition', 'partition', 'gpu-partition'],
+      ['qos', 'qos', 'normal'],
+      ['account', 'account', 'your-account'],
+      ['time', 'time', '01:00:00'],
+      ['gpus', 'gpus', '1'],
+      ['cpusPerTask', 'cpusPerTask', '1'],
+      ['mem', 'mem', '16gb'],
+    ]
+
+    /** Editable PBS defaults: [field, label key, example placeholder]. */
+    const PBS_DEFAULT_FIELDS = [
+      ['queue', 'queue', 'normal'],
+      ['project', 'project', '11001234'],
+      ['walltime', 'walltime', '01:00:00'],
+      ['ngpus', 'ngpus', '1'],
+      ['ncpus', 'ncpus', '14'],
+      ['mem', 'mem', '110gb'],
+    ]
+
+    /**
+     * Normalize one sparse scheduler-default object: drop empty values so the
+     * matching value from the JSON configuration still applies.
+     * @param {unknown} value - slurm or pbs defaults.
+     * @returns {object} non-empty fields.
+     */
+    function normalizeGroup(value) {
+      if (!isObject(value)) return {}
+      const next = {}
+      for (const [key, item] of Object.entries(value)) {
+        if (item === undefined || item === null) continue
+        if (typeof item === 'string') {
+          const text = item.trim()
+          if (text !== '') next[key] = text
+        } else if (Array.isArray(item)) {
+          const items = item.map(entry => String(entry)).filter(entry => entry !== '')
+          if (items.length > 0) next[key] = items
+        } else if (typeof item === 'number' || typeof item === 'boolean') {
+          next[key] = item
+        } else {
+          next[key] = clone(item)
+        }
+      }
+      return next
+    }
 
     /**
      * Drop empty values and coerce the fields the Host parses strictly. Values
@@ -242,6 +334,9 @@ window.__ModuleLoader__.load({
         } else if (key === 'sshPrefixArgs' || key === 'scpPrefixArgs') {
           const args = Array.isArray(value) ? value.map(item => String(item)).filter(item => item !== '') : []
           if (args.length > 0) next[key] = args
+        } else if (key === 'slurm' || key === 'pbs') {
+          const group = normalizeGroup(value)
+          if (Object.keys(group).length > 0) next[key] = group
         } else if (TEXT_FIELDS.has(key)) {
           const text = String(value).trim()
           if (text !== '') next[key] = text
@@ -304,6 +399,21 @@ window.__ModuleLoader__.load({
         spellCheck: false,
         onChange,
         onKeyDown,
+      })
+    }
+
+    /** Multi-line text area for the cluster's inline usage notes. */
+    function TextArea({ value, onChange, placeholder, disabled, readOnly, ariaLabel }) {
+      return h('textarea', {
+        className: 'cjs-input cjs-textarea',
+        value: value === undefined || value === null ? '' : String(value),
+        placeholder,
+        'aria-label': ariaLabel,
+        disabled,
+        readOnly,
+        spellCheck: false,
+        rows: 6,
+        onChange,
       })
     }
 
@@ -393,6 +503,17 @@ window.__ModuleLoader__.load({
         updateEntry(name, entry => {
           entry.sshPrefixArgs = args
           entry.scpPrefixArgs = [...args]
+          return entry
+        })
+      }
+
+      const setNested = (name, groupName, key, value) => {
+        updateEntry(name, entry => {
+          const group = isObject(entry[groupName]) ? { ...entry[groupName] } : {}
+          if (String(value).trim() === '') delete group[key]
+          else group[key] = value
+          if (Object.keys(group).length > 0) entry[groupName] = group
+          else delete entry[groupName]
           return entry
         })
       }
@@ -525,6 +646,9 @@ window.__ModuleLoader__.load({
         const disabled = !writable
         const scheduler = cluster.scheduler === 'pbs' ? 'pbs' : 'slurm'
         const authMode = cluster.authMode === 'password' ? 'password' : 'key'
+        const defaultGroupName = scheduler === 'pbs' ? 'pbs' : 'slurm'
+        const defaultGroup = isObject(cluster[defaultGroupName]) ? cluster[defaultGroupName] : {}
+        const defaultFields = scheduler === 'pbs' ? PBS_DEFAULT_FIELDS : SLURM_DEFAULT_FIELDS
         const port = portOf(cluster)
         const portNumber = Number(port)
         const portInvalid = !Number.isInteger(portNumber) || portNumber < 1 || portNumber > 65535
@@ -621,6 +745,38 @@ window.__ModuleLoader__.load({
                 readOnly: locked,
                 placeholder: '~/dsh-jobs',
                 onChange: event => { setText(active, 'remoteRoot', event.target.value) },
+              }))),
+          h('div', { className: 'cjs-subhead' },
+            h('span', { className: 'cjs-subtitle' }, t('submissionDefaults')),
+            h('span', { className: 'cjs-note' }, t('submissionDefaultsHint'))),
+          h('div', { className: 'cjs-grid' },
+            ...defaultFields.map(([key, labelKey, placeholder]) => h(Field, { key, label: t(labelKey) },
+              h(TextInput, {
+                value: textOf(defaultGroup, key),
+                disabled: saving,
+                readOnly: locked,
+                placeholder,
+                onChange: event => { setNested(active, defaultGroupName, key, event.target.value) },
+              })))),
+          h('div', { className: 'cjs-subhead' },
+            h('span', { className: 'cjs-subtitle' }, t('usageManual')),
+            h('span', { className: 'cjs-note' }, t('usageManualHint'))),
+          h('div', { className: 'cjs-grid' },
+            h(Field, { label: t('manualFile'), hint: t('manualFileHint'), span: 2 },
+              h(TextInput, {
+                value: textOf(cluster, 'manualFile'),
+                disabled: saving,
+                readOnly: locked,
+                placeholder: 'D:/docs/cluster-usage.md',
+                onChange: event => { setText(active, 'manualFile', event.target.value) },
+              })),
+            h(Field, { label: t('manualNotes'), hint: t('manualNotesHint'), span: 2 },
+              h(TextArea, {
+                value: textOf(cluster, 'manual'),
+                disabled: saving,
+                readOnly: locked,
+                placeholder: t('manualNotesPlaceholder'),
+                onChange: event => { setText(active, 'manual', event.target.value) },
               }))),
           hostValue.trim() === '' ? h('p', { className: 'cjs-warn' }, t('hostMissing')) : null,
           hostInvalid ? h('p', { className: 'cjs-warn' }, t('hostInvalid')) : null,

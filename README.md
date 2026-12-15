@@ -12,13 +12,13 @@ runs local `ssh`/`scp` processes, so nothing has to be installed on the cluster.
 
 ### From a GitHub Release
 
-1. Download `dsh-cluster-jobs-0.3.0.tgz` from the
-   [v0.3.0 release](https://github.com/QwQZZZZZ/dsh-cluster-jobs/releases/tag/v0.3.0).
+1. Download `dsh-cluster-jobs-0.4.0.tgz` from the
+   [v0.4.0 release](https://github.com/QwQZZZZZ/dsh-cluster-jobs/releases/tag/v0.4.0).
 2. In DSH, open **Plugins → Add plugin** and enter the downloaded tarball's
    absolute path, or its release asset URL:
 
    ```
-   https://github.com/QwQZZZZZ/dsh-cluster-jobs/releases/download/v0.3.0/dsh-cluster-jobs-0.3.0.tgz
+   https://github.com/QwQZZZZZ/dsh-cluster-jobs/releases/download/v0.4.0/dsh-cluster-jobs-0.4.0.tgz
    ```
 
 3. Install the bundle, then enable **Cluster jobs**.
@@ -38,7 +38,8 @@ dsh plugin add git+https://github.com/QwQZZZZZ/dsh-cluster-jobs.git
 
 ### From npm
 
-The package is prepared as `dsh-cluster-jobs`. Once it is published to npm:
+The package is published as `dsh-cluster-jobs`. Install the latest published
+version with:
 
 ```
 dsh plugin add dsh-cluster-jobs
@@ -49,6 +50,7 @@ dsh plugin add dsh-cluster-jobs
 | Action | Purpose |
 |---|---|
 | `check` | Verify connectivity, the login account, and the scheduler client tools. |
+| `guide` | Return the cluster's usage manual (inline notes or `manualFile`; Markdown, text, or PDF) without opening an SSH connection. |
 | `submit` | Upload an inline (`script`) or local (`scriptPath`) job script, run `sbatch --parsable` or `qsub`, record the job id and work directory. |
 | `status` | One job from `squeue`/`sacct` (Slurm) or `qstat`/`qstat -x` (PBS). Omitting `jobId` lists your queue. |
 | `queue` | All of your active jobs. |
@@ -118,7 +120,13 @@ where you can enter, for each cluster:
 - authentication by **private key file** or **password file**, referenced by
   path on this machine;
 - an optional jump host (`-J user@jump-host`), used by both `ssh` and `scp`;
-- the remote job directory.
+- the remote job directory;
+- submission defaults for SLURM (`partition`, `qos`, `account`, `time`, `gpus`,
+  `cpusPerTask`, `mem`) or PBS (`queue`, `project`, `walltime`, `ngpus`,
+  `ncpus`, `mem`);
+- an optional cluster usage manual: a local `manualFile` path (Markdown, text,
+  or PDF) and/or short
+  inline notes.
 
 Select **Save**, then ask the agent to run
 `cluster_job { action: "check" }` to verify the connection. The form stores
@@ -128,6 +136,36 @@ name. Key material is never copied into the profile: only the path to the key
 or password file is stored. The page lists the clusters stored in the profile;
 a cluster that exists only in the JSON file is still used by the tool but is
 not shown there.
+
+## Submission defaults
+
+The plugin page's **Submission defaults** fields are merged under each
+`submit` call's `options`. Leave a field empty to inherit the JSON
+configuration or the scheduler default. Per-call `options` still override the
+page defaults for one submission.
+
+## Cluster usage manual
+
+Each cluster can carry a usage manual for the agent:
+
+- `manualFile`: a local Markdown, text, or PDF file. Absolute paths and `~/...`
+  are supported; relative paths resolve against the session working directory.
+  PDF text is extracted on demand. Image-only/scanned PDFs need OCR first; the
+  plugin does not OCR them.
+- `manual`: short inline notes stored in the profile configuration.
+
+`manualFile` takes precedence over `manual`. The agent reads the manual on
+demand with:
+
+```
+cluster_job { action: "guide", cluster: "ccds" }
+```
+
+`guide` does not open an SSH connection, so it also works before the host and
+account are complete. The manual file source is limited to 20 MB; the extracted
+text returned to the model is capped at 64 KB and reports truncation. The manual
+is read from its local path and is never copied into the profile or the plugin
+package; do not put passwords or private keys in it.
 
 ## JSON configuration file
 
@@ -161,7 +199,9 @@ field.
 | `commandTimeoutMs` | `90000` | Deadline for one remote command. |
 | `stateDir` | `<DSH_HOME>/cluster-jobs` | Local job registry and optional diagnostics. |
 | `debug` | `false` | Append each remote command and outcome to `<stateDir>/commands.log`. |
-| `slurm.*` / `pbs.*` | empty | Defaults merged under each `submit` call's `options`; `.extra` holds raw scheduler arguments. |
+| `manual` | empty | Inline cluster usage notes returned by `guide`. |
+| `manualFile` | empty | Local Markdown/text/PDF usage manual; PDF text is extracted on demand; takes precedence over `manual`. |
+| `slurm.*` / `pbs.*` | empty | Defaults merged under each `submit` call's `options`; common fields are editable on the plugin page and `.extra` holds raw scheduler arguments. |
 
 Per-call `options` override the scheduler defaults for one submission:
 
@@ -236,9 +276,9 @@ and per-option argv handling. It also confirms that CRLF script files become LF.
 
 ## Verification status
 
-- `node tests/run.mjs`: 38 checks pass against mock clusters (Slurm, PBS,
-  multi-cluster dispatch, settings-over-file merging, and sparse settings
-  entries).
+- `node tests/run.mjs`: 44 checks pass against mock clusters (Slurm, PBS,
+  multi-cluster dispatch, settings-over-file merging, sparse settings entries,
+  scheduler defaults, and the `guide` action including PDF text extraction).
 - The settings form's Host path was verified against the DSH settings service in
   a temporary integration test: the entry is described, a save writes a sparse
   cluster entry to the profile configuration without filling defaults, and the

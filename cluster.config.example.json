@@ -18,7 +18,8 @@
         "qos": "",
         "gpus": "1",
         "time": "01:00:00"
-      }
+      },
+      "manualFile": "C:/Users/you/docs/ccds-usage.md"
     },
     "nscc": {
       "scheduler": "pbs",
@@ -38,7 +39,8 @@
         "ncpus": "14",
         "mem": "110gb",
         "walltime": "01:00:00"
-      }
+      },
+      "manual": "Use the normal queue and the project code above; load required modules in the job script."
     }
   }
 }
