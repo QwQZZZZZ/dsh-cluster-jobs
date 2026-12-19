@@ -12,13 +12,13 @@ runs local `ssh`/`scp` processes, so nothing has to be installed on the cluster.
 
 ### From a GitHub Release
 
-1. Download `dsh-cluster-jobs-0.4.0.tgz` from the
-   [v0.4.0 release](https://github.com/QwQZZZZZ/dsh-cluster-jobs/releases/tag/v0.4.0).
+1. Download `dsh-cluster-jobs-0.4.1.tgz` from the
+   [v0.4.1 release](https://github.com/QwQZZZZZ/dsh-cluster-jobs/releases/tag/v0.4.1).
 2. In DSH, open **Plugins → Add plugin** and enter the downloaded tarball's
    absolute path, or its release asset URL:
 
    ```
-   https://github.com/QwQZZZZZ/dsh-cluster-jobs/releases/download/v0.4.0/dsh-cluster-jobs-0.4.0.tgz
+   https://github.com/QwQZZZZZ/dsh-cluster-jobs/releases/download/v0.4.1/dsh-cluster-jobs-0.4.1.tgz
    ```
 
 3. Install the bundle, then enable **Cluster jobs**.
@@ -243,6 +243,8 @@ individually and never sits on disk in plain text.
 
 ## Requirements and limits
 
+- **DSH version.** Supports DSH `^0.2.3-alpha.4` and `^0.3.0-rc.4` (declared in
+  `engines.dsh`).
 - **Authentication.** `authMode: "key"` uses `BatchMode=yes`; `authMode:
   "password"` uses `SSH_ASKPASS` with a stored password. Password-only accounts
   work without a key.

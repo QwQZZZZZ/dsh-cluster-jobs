@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.1
+
+### Changed
+
+- Widened `engines.dsh` to `^0.2.3-alpha.4 || ^0.3.0-rc.4` so the plugin loads
+  on DSH 0.3.0-rc.4 while retaining support for 0.2.3-alpha.4 and later 0.2.x
+  releases.
+
 ## 0.4.0
 
 ### Added

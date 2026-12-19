@@ -1,6 +1,6 @@
 {
   "name": "dsh-cluster-jobs",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Submit and follow SLURM or PBS jobs on remote HPC clusters over SSH, with an SSH connection form on the DSH Plugins page.",
   "license": "MIT",
   "author": "QwQZZZZZ",
@@ -23,7 +23,7 @@
     "url": "https://github.com/QwQZZZZZ/dsh-cluster-jobs/issues"
   },
   "engines": {
-    "dsh": "^0.2.3-alpha.4"
+    "dsh": "^0.2.3-alpha.4 || ^0.3.0-rc.4"
   },
   "publishConfig": {
     "access": "public",
